@@ -196,6 +196,10 @@ export async function completeConversation(request: ConversationRequest) {
     case 'gemini':
       return completeGemini(request);
     case 'openai':
+    case 'minimax':
+    case 'kimi':
+    case 'deepseek':
+    case 'qwen':
     case 'ollama':
     case 'custom':
       return completeOpenAiCompatible(request);

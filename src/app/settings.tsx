@@ -30,6 +30,10 @@ const providerIcons: Record<ProviderId, keyof typeof Ionicons.glyphMap> = {
   openai: 'chatbubble-ellipses-outline',
   anthropic: 'sparkles-outline',
   gemini: 'color-wand-outline',
+  minimax: 'layers-outline',
+  kimi: 'moon-outline',
+  deepseek: 'compass-outline',
+  qwen: 'school-outline',
   ollama: 'desktop-outline',
   custom: 'code-slash-outline',
 };
@@ -84,7 +88,7 @@ export default function SettingsScreen() {
       return;
     }
 
-    if ((settings.provider === 'ollama' || settings.provider === 'custom') && !normalized.baseUrl) {
+    if (selectedProvider.requiresBaseUrl && !normalized.baseUrl) {
       setError('请输入服务地址。');
       return;
     }
@@ -288,7 +292,7 @@ export default function SettingsScreen() {
               />
             </View>
 
-            {(settings.provider === 'ollama' || settings.provider === 'custom') && (
+            {selectedProvider.requiresBaseUrl && (
               <View style={styles.section}>
                 <Text style={styles.sectionLabel}>连接</Text>
                 <Text style={styles.sectionTitle}>服务地址</Text>
@@ -309,7 +313,7 @@ export default function SettingsScreen() {
               </View>
             )}
 
-            {settings.provider !== 'ollama' && (
+            {(selectedProvider.requiresApiKey || settings.provider === 'custom') && (
               <View style={styles.section}>
                 <View style={styles.fieldTitleRow}>
                   <View>
