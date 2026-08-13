@@ -29,7 +29,7 @@ npm run ios
 
 Use `npm run android` for Android or `npm run web` for the browser preview. No account, environment file, Docker service, or remote backend is required.
 
-The current preview uses bundled scenarios and in-memory conversations. Local SQLite persistence, recording storage, encrypted exports, and user-provided AI credentials will be added in the implementation stages described by the design document.
+The app supports direct, user-configured model requests for OpenAI, Anthropic, Gemini, Ollama, and OpenAI-compatible endpoints. Conversation history is stored locally per scenario: in the app document directory on native platforms and in browser local storage for Web preview.
 
 ## Privacy Boundary
 

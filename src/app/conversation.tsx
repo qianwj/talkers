@@ -5,8 +5,9 @@ import {
   useLocalSearchParams,
   useRouter,
 } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -18,7 +19,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { completeConversation } from '@/ai/provider';
 import { previewScenarios } from '@/features/scenarios/scenarios';
+import { loadConversation, saveConversation } from '@/lib/local-conversations';
 import {
   getProviderOption,
   getProviderSettings,
@@ -61,13 +64,24 @@ export default function ConversationScreen() {
   const [draft, setDraft] = useState('');
   const [providerSettings, setProviderSettings] = useState<ProviderSettings | null>(null);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
-  const [messages, setMessages] = useState<LocalMessage[]>([
-    {
-      id: 1,
-      role: 'assistant',
-      content: greetings[scenario.slug],
-    },
-  ]);
+  const [messages, setMessages] = useState<LocalMessage[]>([]);
+  const [messagesLoaded, setMessagesLoaded] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  const [error, setError] = useState('');
+  const greeting = useMemo(
+    () => ({ id: 1, role: 'assistant' as const, content: greetings[scenario.slug] }),
+    [scenario.slug],
+  );
+
+  useEffect(() => {
+    let active = true;
+    loadConversation(scenario.slug, greeting).then((storedMessages) => {
+      if (!active) return;
+      setMessages(storedMessages);
+      setMessagesLoaded(true);
+    });
+    return () => { active = false; };
+  }, [greeting, scenario.slug]);
 
   useFocusEffect(
     useCallback(() => {
@@ -85,22 +99,36 @@ export default function ConversationScreen() {
     }, []),
   );
 
-  const sendMessage = () => {
+  const sendMessage = async () => {
     const content = draft.trim();
-    if (!content) return;
+    if (!content || !providerSettings || isSending || !messagesLoaded) return;
 
-    setMessages((current) => [
-      ...current,
-      { id: Date.now(), role: 'user', content },
-      {
-        id: Date.now() + 1,
-        role: 'assistant',
-        content: "That's a good start. What detail would help me understand your answer better?",
-      },
-    ]);
+    const userMessage: LocalMessage = { id: Date.now(), role: 'user', content };
+    const nextMessages = [...messages, userMessage];
+    setMessages(nextMessages);
     setDraft('');
-  };
+    setError('');
+    setIsSending(true);
 
+    try {
+      await saveConversation(scenario.slug, nextMessages);
+      const assistantContent = await completeConversation({
+        settings: providerSettings,
+        scenario: scenario.title,
+        messages: nextMessages,
+      });
+      const completedMessages = [
+        ...nextMessages,
+        { id: Date.now() + 1, role: 'assistant' as const, content: assistantContent.trim() },
+      ];
+      setMessages(completedMessages);
+      await saveConversation(scenario.slug, completedMessages);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : '模型请求失败，请检查配置后重试。');
+    } finally {
+      setIsSending(false);
+    }
+  };
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
@@ -176,45 +204,38 @@ export default function ConversationScreen() {
             </View>
           </View>
 
-          {messages.map((message) => (
-            <View
-              key={message.id}
-              style={[
-                styles.messageRow,
-                message.role === 'user' && styles.userMessageRow,
-              ]}
-            >
-              {message.role === 'assistant' && (
-                <View style={styles.aiAvatar}>
-                  <Ionicons name="sparkles" size={15} color={colors.green} />
-                </View>
-              )}
-              <View style={styles.messageStack}>
-                {message.role === 'assistant' && (
-                  <Text style={styles.speakerLabel}>TALKERS</Text>
-                )}
-                <View
-                  style={[
-                    styles.bubble,
-                    message.role === 'user' ? styles.userBubble : styles.aiBubble,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.messageText,
-                      message.role === 'user' && styles.userMessageText,
-                    ]}
-                  >
-                    {message.content}
-                  </Text>
+          {!messagesLoaded ? (
+            <View style={styles.loadingState}>
+              <ActivityIndicator color={colors.blue} />
+              <Text style={styles.loadingText}>正在读取本地练习记录</Text>
+            </View>
+          ) : (
+            messages.map((message) => (
+              <View key={message.id} style={[styles.messageRow, message.role === 'user' && styles.userMessageRow]}>
+                {message.role === 'assistant' && <View style={styles.aiAvatar}><Ionicons name="sparkles" size={15} color={colors.green} /></View>}
+                <View style={styles.messageStack}>
+                  {message.role === 'assistant' && <Text style={styles.speakerLabel}>TALKERS</Text>}
+                  <View style={[styles.bubble, message.role === 'user' ? styles.userBubble : styles.aiBubble]}>
+                    <Text style={[styles.messageText, message.role === 'user' && styles.userMessageText]}>{message.content}</Text>
+                  </View>
                 </View>
               </View>
-            </View>
-          ))}
+            ))
+          )}
+          {isSending && <View style={styles.messageRow}><View style={styles.aiAvatar}><ActivityIndicator color={colors.green} size="small" /></View><View style={styles.messageStack}><Text style={styles.speakerLabel}>TALKERS</Text><View style={[styles.bubble, styles.aiBubble]}><Text style={styles.thinkingText}>正在思考…</Text></View></View></View>}
         </ScrollView>
 
         <View style={styles.composerRegion}>
           <View style={styles.composerShell}>
+            {error ? (
+              <View style={styles.errorBanner}>
+                <Ionicons name="warning-outline" size={18} color={colors.coral} />
+                <Text style={styles.errorBannerText}>{error}</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="关闭错误提示" hitSlop={8} onPress={() => setError('')} style={styles.errorDismiss}>
+                  <Ionicons name="close" size={17} color={colors.coral} />
+                </Pressable>
+              </View>
+            ) : null}
             {settingsLoaded && !providerSettings ? (
               <Pressable
                 accessibilityRole="button"
@@ -235,7 +256,7 @@ export default function ConversationScreen() {
                 <Text style={styles.setupPromptAction}>去配置</Text>
                 <Ionicons name="chevron-forward" size={17} color={colors.blue} />
               </Pressable>
-            ) : providerSettings ? (
+            ) : providerSettings && messagesLoaded ? (
               <>
                 {messages.length === 1 && !draft && (
                   <ScrollView
@@ -265,7 +286,7 @@ export default function ConversationScreen() {
                     accessibilityRole="button"
                     accessibilityLabel="语音输入尚未开放"
                     accessibilityState={{ disabled: true }}
-                    disabled
+                    disabled={isSending}
                     style={styles.micButton}
                   >
                     <Ionicons name="mic-outline" size={20} color={colors.muted} />
@@ -273,6 +294,7 @@ export default function ConversationScreen() {
                   <TextInput
                     accessibilityLabel="对话内容"
                     autoCapitalize="sentences"
+                    editable={!isSending}
                     multiline
                     onChangeText={setDraft}
                     onSubmitEditing={sendMessage}
@@ -286,12 +308,12 @@ export default function ConversationScreen() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="发送消息"
-                    accessibilityState={{ disabled: !draft.trim() }}
-                    disabled={!draft.trim()}
+                    accessibilityState={{ disabled: !draft.trim() || isSending }}
+                    disabled={!draft.trim() || isSending}
                     onPress={sendMessage}
                     style={({ pressed }) => [
                       styles.sendButton,
-                      !draft.trim() && styles.sendButtonDisabled,
+                      (!draft.trim() || isSending) && styles.sendButtonDisabled,
                       pressed && styles.buttonPressed,
                     ]}
                   >
@@ -601,6 +623,43 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.muted,
     fontSize: 10,
+  },
+  loadingState: {
+    minHeight: 160,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+  },
+  loadingText: {
+    ...typography.caption,
+    color: colors.muted,
+  },
+  thinkingText: {
+    ...typography.body,
+    color: colors.muted,
+  },
+  errorBanner: {
+    minHeight: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    marginBottom: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.coralSoft,
+    borderRadius: radii.md,
+    backgroundColor: colors.coralSoft,
+  },
+  errorBannerText: {
+    ...typography.caption,
+    flex: 1,
+    color: colors.coral,
+  },
+  errorDismiss: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   buttonPressed: {
     opacity: 0.72,
