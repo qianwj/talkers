@@ -243,34 +243,37 @@ export default function SettingsScreen() {
               <Text style={styles.sectionLabel}>模型</Text>
               <Text style={styles.sectionTitle}>Model ID</Text>
               {selectedProvider.models.length > 0 && (
-                <View style={styles.modelOptions}>
-                  {selectedProvider.models.map((model) => {
-                    const selected = model === settings.model;
+                <>
+                  <Text style={styles.modelHint}>推荐模型，可在下方输入任意可用 ID</Text>
+                  <View style={styles.modelOptions}>
+                    {selectedProvider.models.map((model) => {
+                      const selected = model === settings.model;
 
-                    return (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityState={{ selected }}
-                        key={model}
-                        onPress={() => setSettings((current) => ({ ...current, model }))}
-                        style={({ pressed }) => [
-                          styles.modelOption,
-                          selected && styles.modelOptionSelected,
-                          pressed && styles.buttonPressed,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.modelOptionText,
-                            selected && styles.modelOptionTextSelected,
+                      return (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{ selected }}
+                          key={model}
+                          onPress={() => setSettings((current) => ({ ...current, model }))}
+                          style={({ pressed }) => [
+                            styles.modelOption,
+                            selected && styles.modelOptionSelected,
+                            pressed && styles.buttonPressed,
                           ]}
                         >
-                          {model}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                          <Text
+                            style={[
+                              styles.modelOptionText,
+                              selected && styles.modelOptionTextSelected,
+                            ]}
+                          >
+                            {model}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </>
               )}
               <TextInput
                 accessibilityLabel="Model ID"
@@ -506,6 +509,7 @@ const styles = StyleSheet.create({
   providerNameSelected: { color: colors.blue },
   providerDescription: { ...typography.caption, color: colors.muted, marginTop: 1 },
   providerDescriptionSelected: { color: colors.mutedStrong },
+  modelHint: { ...typography.caption, color: colors.muted, marginBottom: spacing.sm },
   modelOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },
   modelOption: {
     minHeight: 34,

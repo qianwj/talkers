@@ -28,36 +28,36 @@ export const providerOptions: ProviderOption[] = [
     id: 'openai',
     label: 'OpenAI',
     description: '官方 API',
-    defaultModel: 'gpt-4.1-mini',
+    defaultModel: 'gpt-5.6-luna',
     defaultBaseUrl: 'https://api.openai.com/v1',
-    models: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini'],
+    models: ['gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol'],
     requiresApiKey: true,
   },
   {
     id: 'anthropic',
     label: 'Anthropic',
     description: 'Claude API',
-    defaultModel: 'claude-sonnet-4-5',
+    defaultModel: 'claude-fable-5',
     defaultBaseUrl: 'https://api.anthropic.com',
-    models: ['claude-sonnet-4-5', 'claude-haiku-4-5'],
+    models: ['claude-fable-5', 'claude-opus-4-8', 'claude-haiku-4-5'],
     requiresApiKey: true,
   },
   {
     id: 'gemini',
     label: 'Gemini',
     description: 'Google AI',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-3-flash',
     defaultBaseUrl: 'https://generativelanguage.googleapis.com',
-    models: ['gemini-2.5-flash', 'gemini-2.5-pro'],
+    models: ['gemini-3-flash', 'gemini-3.1-pro'],
     requiresApiKey: true,
   },
   {
     id: 'ollama',
     label: 'Ollama',
     description: '本地模型',
-    defaultModel: 'qwen3:4b',
+    defaultModel: 'qwen3.5:4b',
     defaultBaseUrl: 'http://127.0.0.1:11434',
-    models: ['qwen3:4b', 'llama3.2:3b'],
+    models: ['qwen3.5:4b', 'qwen3.5:9b'],
     requiresApiKey: false,
   },
   {
@@ -79,6 +79,13 @@ const settingsSchema = z.object({
 });
 
 const storageKey = 'talkers.ai-provider.v1';
+
+const legacyDefaultModels: Partial<Record<ProviderId, Record<string, string>>> = {
+  openai: { 'gpt-4.1-mini': 'gpt-5.6-luna' },
+  anthropic: { 'claude-sonnet-4-5': 'claude-fable-5' },
+  gemini: { 'gemini-2.5-flash': 'gemini-3-flash' },
+  ollama: { 'qwen3:4b': 'qwen3.5:4b' },
+};
 
 export function getProviderOption(provider: ProviderId) {
   return providerOptions.find((option) => option.id === provider) ?? providerOptions[0];
@@ -108,7 +115,10 @@ export async function getProviderSettings(): Promise<ProviderSettings | null> {
   if (!storedValue) return null;
 
   try {
-    return settingsSchema.parse(JSON.parse(storedValue));
+    const settings = settingsSchema.parse(JSON.parse(storedValue));
+    const migratedModel = legacyDefaultModels[settings.provider]?.[settings.model];
+
+    return migratedModel ? { ...settings, model: migratedModel } : settings;
   } catch {
     return null;
   }

@@ -103,7 +103,6 @@ async function completeOpenAiCompatible(request: ConversationRequest) {
     body: JSON.stringify({
       model: settings.model,
       messages: getOpenAiMessages(request.messages, request.scenario),
-      temperature: 0.7,
       stream: false,
     }),
   });
