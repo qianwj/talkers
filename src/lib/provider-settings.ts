@@ -31,7 +31,6 @@ export interface ProviderOption {
   defaultBaseUrl: string;
   models: string[];
   requiresApiKey: boolean;
-  requiresBaseUrl: boolean;
 }
 
 export const providerOptions: ProviderOption[] = [
@@ -43,7 +42,6 @@ export const providerOptions: ProviderOption[] = [
     defaultBaseUrl: 'https://api.openai.com/v1',
     models: ['gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol'],
     requiresApiKey: true,
-    requiresBaseUrl: false,
   },
   {
     id: 'anthropic',
@@ -53,7 +51,6 @@ export const providerOptions: ProviderOption[] = [
     defaultBaseUrl: 'https://api.anthropic.com',
     models: ['claude-opus-5', 'claude-fable-5', 'claude-haiku-5'],
     requiresApiKey: true,
-    requiresBaseUrl: false,
   },
   {
     id: 'gemini',
@@ -63,7 +60,6 @@ export const providerOptions: ProviderOption[] = [
     defaultBaseUrl: 'https://generativelanguage.googleapis.com',
     models: ['gemini-3-flash', 'gemini-3.1-pro'],
     requiresApiKey: true,
-    requiresBaseUrl: false,
   },
   {
     id: 'minimax',
@@ -73,7 +69,6 @@ export const providerOptions: ProviderOption[] = [
     defaultBaseUrl: 'https://api.minimax.io/v1',
     models: ['MiniMax-M3', 'MiniMax-M2.7-highspeed', 'MiniMax-M2.7'],
     requiresApiKey: true,
-    requiresBaseUrl: false,
   },
   {
     id: 'kimi',
@@ -83,7 +78,6 @@ export const providerOptions: ProviderOption[] = [
     defaultBaseUrl: 'https://api.moonshot.ai/v1',
     models: ['kimi-k3', 'kimi-k2.7-code-highspeed', 'kimi-k2.6'],
     requiresApiKey: true,
-    requiresBaseUrl: false,
   },
   {
     id: 'deepseek',
@@ -93,7 +87,6 @@ export const providerOptions: ProviderOption[] = [
     defaultBaseUrl: 'https://api.deepseek.com',
     models: ['deepseek-v4-flash', 'deepseek-v4-pro'],
     requiresApiKey: true,
-    requiresBaseUrl: false,
   },
   {
     id: 'qwen',
@@ -103,7 +96,6 @@ export const providerOptions: ProviderOption[] = [
     defaultBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     models: ['qwen3.7-plus', 'qwen3.7-max', 'qwen3.6-flash'],
     requiresApiKey: true,
-    requiresBaseUrl: false,
   },
   {
     id: 'ollama',
@@ -113,7 +105,6 @@ export const providerOptions: ProviderOption[] = [
     defaultBaseUrl: 'http://127.0.0.1:11434',
     models: ['qwen3.5:4b', 'qwen3.5:9b'],
     requiresApiKey: false,
-    requiresBaseUrl: true,
   },
   {
     id: 'custom',
@@ -123,14 +114,13 @@ export const providerOptions: ProviderOption[] = [
     defaultBaseUrl: '',
     models: [],
     requiresApiKey: false,
-    requiresBaseUrl: true,
   },
 ];
 
 const settingsSchema = z.object({
   provider: z.enum(providerIds),
   model: z.string().trim().min(1),
-  baseUrl: z.string().trim(),
+  baseUrl: z.string().trim().min(1),
   apiKey: z.string(),
 });
 

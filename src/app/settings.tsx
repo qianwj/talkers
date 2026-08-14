@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -40,6 +40,7 @@ const providerIcons: Record<ProviderId, keyof typeof Ionicons.glyphMap> = {
 
 export default function SettingsScreen() {
   const router = useRouter();
+  const providerDrafts = useRef<Partial<Record<ProviderId, ProviderSettings>>>({});
   const [settings, setSettings] = useState<ProviderSettings>(createProviderSettings());
   const [savedSettings, setSavedSettings] = useState<ProviderSettings | null>(null);
   const [showApiKey, setShowApiKey] = useState(false);
@@ -55,6 +56,7 @@ export default function SettingsScreen() {
 
     getProviderSettings().then((storedSettings) => {
       if (!active || !storedSettings) return;
+      providerDrafts.current[storedSettings.provider] = storedSettings;
       setSettings(storedSettings);
       setSavedSettings(storedSettings);
     });
@@ -65,7 +67,10 @@ export default function SettingsScreen() {
   }, []);
 
   const selectProvider = (provider: ProviderId) => {
-    setSettings(createProviderSettings(provider));
+    if (provider === settings.provider) return;
+
+    providerDrafts.current[settings.provider] = settings;
+    setSettings(providerDrafts.current[provider] ?? createProviderSettings(provider));
     setShowApiKey(false);
     setError('');
   };
@@ -88,7 +93,7 @@ export default function SettingsScreen() {
       return;
     }
 
-    if (selectedProvider.requiresBaseUrl && !normalized.baseUrl) {
+    if (!normalized.baseUrl) {
       setError('请输入服务地址。');
       return;
     }
@@ -112,7 +117,9 @@ export default function SettingsScreen() {
         style: 'destructive',
         onPress: async () => {
           await clearProviderSettings();
-          setSettings(createProviderSettings());
+          const defaultSettings = createProviderSettings();
+          providerDrafts.current = {};
+          setSettings(defaultSettings);
           setSavedSettings(null);
           setError('');
         },
@@ -292,26 +299,24 @@ export default function SettingsScreen() {
               />
             </View>
 
-            {selectedProvider.requiresBaseUrl && (
-              <View style={styles.section}>
-                <Text style={styles.sectionLabel}>连接</Text>
-                <Text style={styles.sectionTitle}>服务地址</Text>
-                <TextInput
-                  accessibilityLabel="服务地址"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="url"
-                  onChangeText={(baseUrl) =>
-                    setSettings((current) => ({ ...current, baseUrl }))
-                  }
-                  placeholder="http://192.168.1.10:11434"
-                  placeholderTextColor={colors.muted}
-                  selectionColor={colors.blue}
-                  style={styles.input}
-                  value={settings.baseUrl}
-                />
-              </View>
-            )}
+            <View style={styles.section}>
+              <Text style={styles.sectionLabel}>连接</Text>
+              <Text style={styles.sectionTitle}>Base URL</Text>
+              <TextInput
+                accessibilityLabel="Base URL"
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                onChangeText={(baseUrl) =>
+                  setSettings((current) => ({ ...current, baseUrl }))
+                }
+                placeholder={selectedProvider.defaultBaseUrl || 'https://example.com/v1'}
+                placeholderTextColor={colors.muted}
+                selectionColor={colors.blue}
+                style={styles.input}
+                value={settings.baseUrl}
+              />
+            </View>
 
             {(selectedProvider.requiresApiKey || settings.provider === 'custom') && (
               <View style={styles.section}>

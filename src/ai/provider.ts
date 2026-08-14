@@ -17,6 +17,43 @@ function trimTrailingSlash(value: string) {
   return value.replace(/\/+$/, '');
 }
 
+function readProviderErrorMessage(value: unknown): string | null {
+  if (typeof value === 'string') {
+    const message = value.trim();
+    return message && !message.startsWith('<') ? message.slice(0, 240) : null;
+  }
+
+  if (typeof value !== 'object' || value === null) return null;
+
+  if ('message' in value && typeof value.message === 'string') {
+    const message = value.message.trim();
+    if (message) return message.slice(0, 240);
+  }
+
+  if ('error' in value) return readProviderErrorMessage(value.error);
+
+  return null;
+}
+
+function getHttpErrorMessage(status: number) {
+  switch (status) {
+    case 401:
+      return 'API Key 无效或已过期。';
+    case 403:
+      return '当前 API Key 没有权限调用该模型。';
+    case 404:
+      return '模型或接口地址不存在，请检查 Model ID 和 Base URL。';
+    case 408:
+      return '模型服务请求超时，请稍后重试。';
+    case 429:
+      return '请求过于频繁或账户额度不足，请稍后重试。';
+    default:
+      return status >= 500
+        ? '模型服务暂时不可用，请稍后重试。'
+        : `服务返回了 HTTP ${status}。`;
+  }
+}
+
 async function requestJson(url: string, init: RequestInit) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), requestTimeoutMs);
@@ -33,10 +70,7 @@ async function requestJson(url: string, init: RequestInit) {
     }
 
     if (!response.ok) {
-      const errorMessage =
-        typeof body === 'object' && body !== null && 'error' in body
-          ? JSON.stringify(body.error)
-          : `HTTP ${response.status}`;
+      const errorMessage = readProviderErrorMessage(body) ?? getHttpErrorMessage(response.status);
       throw new Error(`模型请求失败：${errorMessage}`);
     }
 
