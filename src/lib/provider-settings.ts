@@ -69,9 +69,9 @@ export const providerOptions: ProviderOption[] = [
     id: 'minimax',
     label: 'MiniMax',
     description: 'MiniMax API',
-    defaultModel: 'MiniMax-M2.5',
+    defaultModel: 'MiniMax-M3',
     defaultBaseUrl: 'https://api.minimax.io/v1',
-    models: ['MiniMax-M2.5', 'MiniMax-M2.1'],
+    models: ['MiniMax-M3', 'MiniMax-M2.7-highspeed', 'MiniMax-M2.7'],
     requiresApiKey: true,
     requiresBaseUrl: false,
   },
@@ -79,9 +79,9 @@ export const providerOptions: ProviderOption[] = [
     id: 'kimi',
     label: 'Kimi',
     description: 'Moonshot AI',
-    defaultModel: 'kimi-k2.5',
+    defaultModel: 'kimi-k3',
     defaultBaseUrl: 'https://api.moonshot.ai/v1',
-    models: ['kimi-k2.5', 'kimi-k2-thinking'],
+    models: ['kimi-k3', 'kimi-k2.7-code-highspeed', 'kimi-k2.6'],
     requiresApiKey: true,
     requiresBaseUrl: false,
   },
@@ -89,9 +89,9 @@ export const providerOptions: ProviderOption[] = [
     id: 'deepseek',
     label: 'DeepSeek',
     description: 'DeepSeek API',
-    defaultModel: 'deepseek-chat',
-    defaultBaseUrl: 'https://api.deepseek.com/v1',
-    models: ['deepseek-chat', 'deepseek-reasoner'],
+    defaultModel: 'deepseek-v4-flash',
+    defaultBaseUrl: 'https://api.deepseek.com',
+    models: ['deepseek-v4-flash', 'deepseek-v4-pro'],
     requiresApiKey: true,
     requiresBaseUrl: false,
   },
@@ -99,9 +99,9 @@ export const providerOptions: ProviderOption[] = [
     id: 'qwen',
     label: '通义千问',
     description: '阿里云百炼',
-    defaultModel: 'qwen-plus',
+    defaultModel: 'qwen3.7-plus',
     defaultBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    models: ['qwen-plus', 'qwen-max', 'qwen-turbo'],
+    models: ['qwen3.7-plus', 'qwen3.7-max', 'qwen3.6-flash'],
     requiresApiKey: true,
     requiresBaseUrl: false,
   },
@@ -144,7 +144,28 @@ const legacyDefaultModels: Partial<Record<ProviderId, Record<string, string>>> =
     'claude-opus-4-8': 'claude-opus-5',
   },
   gemini: { 'gemini-2.5-flash': 'gemini-3-flash' },
+  minimax: {
+    'MiniMax-M2.5': 'MiniMax-M3',
+    'MiniMax-M2.1': 'MiniMax-M3',
+  },
+  kimi: {
+    'kimi-k2.5': 'kimi-k3',
+    'kimi-k2-thinking': 'kimi-k3',
+  },
+  deepseek: {
+    'deepseek-chat': 'deepseek-v4-flash',
+    'deepseek-reasoner': 'deepseek-v4-pro',
+  },
+  qwen: {
+    'qwen-plus': 'qwen3.7-plus',
+    'qwen-max': 'qwen3.7-max',
+    'qwen-turbo': 'qwen3.6-flash',
+  },
   ollama: { 'qwen3:4b': 'qwen3.5:4b' },
+};
+
+const legacyDefaultBaseUrls: Partial<Record<ProviderId, Record<string, string>>> = {
+  deepseek: { 'https://api.deepseek.com/v1': 'https://api.deepseek.com' },
 };
 
 export function getProviderOption(provider: ProviderId) {
@@ -177,8 +198,15 @@ export async function getProviderSettings(): Promise<ProviderSettings | null> {
   try {
     const settings = settingsSchema.parse(JSON.parse(storedValue));
     const migratedModel = legacyDefaultModels[settings.provider]?.[settings.model];
+    const migratedBaseUrl = legacyDefaultBaseUrls[settings.provider]?.[settings.baseUrl];
 
-    return migratedModel ? { ...settings, model: migratedModel } : settings;
+    if (!migratedModel && !migratedBaseUrl) return settings;
+
+    return {
+      ...settings,
+      model: migratedModel ?? settings.model,
+      baseUrl: migratedBaseUrl ?? settings.baseUrl,
+    };
   } catch {
     return null;
   }
