@@ -39,6 +39,13 @@
         {
           "microphonePermission": "允许 Talkers 使用麦克风进行口语练习。"
         }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "允许 Talkers 使用麦克风进行口语练习。",
+          "speechRecognitionPermission": "允许 Talkers 将英语语音转换为文字。"
+        }
       ]
     ],
     "experiments": {

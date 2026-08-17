@@ -5,6 +5,7 @@ import {
   useLocalSearchParams,
   useRouter,
 } from 'expo-router';
+import * as Speech from 'expo-speech';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -20,6 +21,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { completeConversation } from '@/ai/provider';
+import { useSpeechInput } from '@/features/conversation/use-speech-input';
 import { previewScenarios } from '@/features/scenarios/scenarios';
 import { loadConversation, saveConversation } from '@/lib/local-conversations';
 import {
@@ -68,10 +70,77 @@ export default function ConversationScreen() {
   const [messagesLoaded, setMessagesLoaded] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState('');
+  const [speakingMessageId, setSpeakingMessageId] = useState<number | null>(null);
+  const speechRequestRef = useRef(0);
   const greeting = useMemo(
     () => ({ id: 1, role: 'assistant' as const, content: greetings[scenario.slug] }),
     [scenario.slug],
   );
+
+  const speakMessage = useCallback(async (message: LocalMessage) => {
+    const requestId = speechRequestRef.current + 1;
+    speechRequestRef.current = requestId;
+
+    const finishSpeaking = () => {
+      if (speechRequestRef.current === requestId) setSpeakingMessageId(null);
+    };
+
+    try {
+      await Speech.stop();
+      if (speechRequestRef.current !== requestId) return;
+
+      setSpeakingMessageId(message.id);
+      Speech.speak(message.content, {
+        language: 'en-US',
+        rate: 0.9,
+        onDone: finishSpeaking,
+        onStopped: finishSpeaking,
+        onError: () => {
+          if (speechRequestRef.current !== requestId) return;
+
+          setSpeakingMessageId(null);
+          setError('语音播放失败，请检查设备音量和语音设置。');
+        },
+      });
+    } catch {
+      if (speechRequestRef.current !== requestId) return;
+
+      setSpeakingMessageId(null);
+      setError('语音播放失败，请检查设备音量和语音设置。');
+    }
+  }, []);
+
+  const stopSpeaking = useCallback(async () => {
+    speechRequestRef.current += 1;
+    setSpeakingMessageId(null);
+
+    try {
+      await Speech.stop();
+    } catch {
+      // There is nothing else to stop if the platform speech service is unavailable.
+    }
+  }, []);
+
+  const handleTranscript = useCallback((transcript: string) => {
+    setDraft(transcript);
+  }, []);
+
+  const handleSpeechError = useCallback((message: string) => {
+    setError(message);
+  }, []);
+
+  const { isListening, isStarting, toggleListening } = useSpeechInput(
+    handleTranscript,
+    handleSpeechError,
+  );
+
+  const handleVoiceInput = useCallback(async () => {
+    if (!isListening) {
+      setError('');
+      await stopSpeaking();
+    }
+    await toggleListening();
+  }, [isListening, stopSpeaking, toggleListening]);
 
   useEffect(() => {
     let active = true;
@@ -82,6 +151,13 @@ export default function ConversationScreen() {
     });
     return () => { active = false; };
   }, [greeting, scenario.slug]);
+
+  useEffect(() => {
+    return () => {
+      speechRequestRef.current += 1;
+      void Speech.stop();
+    };
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -117,12 +193,15 @@ export default function ConversationScreen() {
         scenario: scenario.title,
         messages: nextMessages,
       });
-      const completedMessages = [
-        ...nextMessages,
-        { id: Date.now() + 1, role: 'assistant' as const, content: assistantContent.trim() },
-      ];
+      const assistantMessage: LocalMessage = {
+        id: Date.now() + 1,
+        role: 'assistant',
+        content: assistantContent.trim(),
+      };
+      const completedMessages = [...nextMessages, assistantMessage];
       setMessages(completedMessages);
       await saveConversation(scenario.slug, completedMessages);
+      speakMessage(assistantMessage);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : '模型请求失败，请检查配置后重试。');
     } finally {
@@ -214,7 +293,34 @@ export default function ConversationScreen() {
               <View key={message.id} style={[styles.messageRow, message.role === 'user' && styles.userMessageRow]}>
                 {message.role === 'assistant' && <View style={styles.aiAvatar}><Ionicons name="sparkles" size={15} color={colors.green} /></View>}
                 <View style={styles.messageStack}>
-                  {message.role === 'assistant' && <Text style={styles.speakerLabel}>TALKERS</Text>}
+                  {message.role === 'assistant' && (
+                    <View style={styles.speakerRow}>
+                      <Text style={styles.speakerLabel}>TALKERS</Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          speakingMessageId === message.id ? '停止播放' : '播放 AI 回复'
+                        }
+                        hitSlop={6}
+                        onPress={() =>
+                          speakingMessageId === message.id
+                            ? void stopSpeaking()
+                            : void speakMessage(message)
+                        }
+                        style={({ pressed }) => [
+                          styles.speakerButton,
+                          speakingMessageId === message.id && styles.speakerButtonActive,
+                          pressed && styles.buttonPressed,
+                        ]}
+                      >
+                        <Ionicons
+                          name={speakingMessageId === message.id ? 'stop' : 'volume-high-outline'}
+                          size={14}
+                          color={speakingMessageId === message.id ? colors.coral : colors.mutedStrong}
+                        />
+                      </Pressable>
+                    </View>
+                  )}
                   <View style={[styles.bubble, message.role === 'user' ? styles.userBubble : styles.aiBubble]}>
                     <Text style={[styles.messageText, message.role === 'user' && styles.userMessageText]}>{message.content}</Text>
                   </View>
@@ -284,21 +390,40 @@ export default function ConversationScreen() {
                 <View style={styles.composer}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="语音输入尚未开放"
-                    accessibilityState={{ disabled: true }}
-                    disabled={isSending}
-                    style={styles.micButton}
+                    accessibilityLabel={
+                      isStarting
+                        ? '正在启动语音输入'
+                        : isListening
+                          ? '停止语音输入'
+                          : '开始语音输入'
+                    }
+                    accessibilityState={{ disabled: isSending || isStarting }}
+                    disabled={isSending || isStarting}
+                    onPress={handleVoiceInput}
+                    style={({ pressed }) => [
+                      styles.micButton,
+                      isListening && styles.micButtonListening,
+                      pressed && styles.buttonPressed,
+                    ]}
                   >
-                    <Ionicons name="mic-outline" size={20} color={colors.muted} />
+                    {isStarting ? (
+                      <ActivityIndicator color={colors.blue} size="small" />
+                    ) : (
+                      <Ionicons
+                        name={isListening ? 'stop' : 'mic-outline'}
+                        size={20}
+                        color={isListening ? colors.coral : colors.muted}
+                      />
+                    )}
                   </Pressable>
                   <TextInput
                     accessibilityLabel="对话内容"
                     autoCapitalize="sentences"
-                    editable={!isSending}
+                    editable={!isSending && !isListening && !isStarting}
                     multiline
                     onChangeText={setDraft}
                     onSubmitEditing={sendMessage}
-                    placeholder="Write your answer in English..."
+                    placeholder={isListening ? 'Listening...' : 'Write your answer in English...'}
                     placeholderTextColor={colors.muted}
                     returnKeyType="send"
                     selectionColor={colors.blue}
@@ -308,12 +433,12 @@ export default function ConversationScreen() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="发送消息"
-                    accessibilityState={{ disabled: !draft.trim() || isSending }}
-                    disabled={!draft.trim() || isSending}
+                    accessibilityState={{ disabled: !draft.trim() || isSending || isListening || isStarting }}
+                    disabled={!draft.trim() || isSending || isListening || isStarting}
                     onPress={sendMessage}
                     style={({ pressed }) => [
                       styles.sendButton,
-                      (!draft.trim() || isSending) && styles.sendButtonDisabled,
+                      (!draft.trim() || isSending || isListening || isStarting) && styles.sendButtonDisabled,
                       pressed && styles.buttonPressed,
                     ]}
                   >
@@ -483,7 +608,22 @@ const styles = StyleSheet.create({
   speakerLabel: {
     ...typography.label,
     color: colors.muted,
+  },
+  speakerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: spacing.xs,
+  },
+  speakerButton: {
+    width: 28,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.sm,
+  },
+  speakerButtonActive: {
+    backgroundColor: colors.coralSoft,
   },
   bubble: {
     flexShrink: 1,
@@ -590,6 +730,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: radii.sm,
     opacity: 0.55,
+  },
+  micButtonListening: {
+    opacity: 1,
+    backgroundColor: colors.coralSoft,
   },
   input: {
     minHeight: 42,
