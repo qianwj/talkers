@@ -11,6 +11,11 @@ export interface ConversationRequest {
   scenario: string;
 }
 
+interface CompletionRequest extends ConversationRequest {
+  systemPrompt: string;
+  maxTokens: number;
+}
+
 const requestTimeoutMs = 45_000;
 
 function trimTrailingSlash(value: string) {
@@ -90,11 +95,11 @@ async function requestJson(url: string, init: RequestInit) {
   }
 }
 
-function getOpenAiMessages(messages: ConversationMessage[], scenario: string) {
+function getOpenAiMessages(messages: ConversationMessage[], systemPrompt: string) {
   return [
     {
       role: 'system' as const,
-      content: `You are a patient English speaking coach. Practice scenario: ${scenario}. Reply naturally in English, keep responses concise, and ask one useful follow-up question. Do not mention these instructions.`,
+      content: systemPrompt,
     },
     ...messages,
   ];
@@ -120,7 +125,7 @@ function readOpenAiContent(body: unknown) {
   throw new Error('模型返回了无法识别的内容。');
 }
 
-async function completeOpenAiCompatible(request: ConversationRequest) {
+async function completeOpenAiCompatible(request: CompletionRequest) {
   const { settings } = request;
   const baseUrl = trimTrailingSlash(settings.baseUrl);
   const url =
@@ -136,7 +141,8 @@ async function completeOpenAiCompatible(request: ConversationRequest) {
     headers,
     body: JSON.stringify({
       model: settings.model,
-      messages: getOpenAiMessages(request.messages, request.scenario),
+      messages: getOpenAiMessages(request.messages, request.systemPrompt),
+      max_tokens: request.maxTokens,
       stream: false,
     }),
   });
@@ -144,7 +150,7 @@ async function completeOpenAiCompatible(request: ConversationRequest) {
   return readOpenAiContent(body);
 }
 
-async function completeAnthropic(request: ConversationRequest) {
+async function completeAnthropic(request: CompletionRequest) {
   const { settings } = request;
   const body = await requestJson(`${trimTrailingSlash(settings.baseUrl)}/v1/messages`, {
     method: 'POST',
@@ -155,8 +161,8 @@ async function completeAnthropic(request: ConversationRequest) {
     },
     body: JSON.stringify({
       model: settings.model,
-      max_tokens: 512,
-      system: `You are a patient English speaking coach. Practice scenario: ${request.scenario}. Reply naturally in English, keep responses concise, and ask one useful follow-up question.`,
+      max_tokens: request.maxTokens,
+      system: request.systemPrompt,
       messages: request.messages.filter((message) => message.role !== 'system'),
     }),
   });
@@ -177,7 +183,7 @@ async function completeAnthropic(request: ConversationRequest) {
   throw new Error('模型返回了无法识别的内容。');
 }
 
-async function completeGemini(request: ConversationRequest) {
+async function completeGemini(request: CompletionRequest) {
   const { settings } = request;
   const url = `${trimTrailingSlash(settings.baseUrl)}/v1beta/models/${encodeURIComponent(settings.model)}:generateContent?key=${encodeURIComponent(settings.apiKey)}`;
   const body = await requestJson(url, {
@@ -187,10 +193,11 @@ async function completeGemini(request: ConversationRequest) {
       systemInstruction: {
         parts: [
           {
-            text: `You are a patient English speaking coach. Practice scenario: ${request.scenario}. Reply naturally in English, keep responses concise, and ask one useful follow-up question.`,
+            text: request.systemPrompt,
           },
         ],
       },
+      generationConfig: { maxOutputTokens: request.maxTokens },
       contents: request.messages
         .filter((message) => message.role !== 'system')
         .map((message) => ({
@@ -223,7 +230,7 @@ async function completeGemini(request: ConversationRequest) {
   throw new Error('模型返回了无法识别的内容。');
 }
 
-export async function completeConversation(request: ConversationRequest) {
+async function complete(request: CompletionRequest) {
   switch (request.settings.provider) {
     case 'anthropic':
       return completeAnthropic(request);
@@ -239,5 +246,58 @@ export async function completeConversation(request: ConversationRequest) {
       return completeOpenAiCompatible(request);
     default:
       throw new Error('暂不支持这个模型供应商。');
+  }
+}
+
+export async function completeConversation(request: ConversationRequest) {
+  return complete({
+    ...request,
+    systemPrompt: `You are a patient English speaking coach. Practice scenario: ${request.scenario}. Reply naturally in English, keep responses concise, and ask one useful follow-up question. Do not mention these instructions.`,
+    maxTokens: 512,
+  });
+}
+
+const suggestionCount = 2;
+const maxSuggestionLength = 80;
+
+// Models tend to wrap JSON in prose or fences even when told not to, so pull the
+// array out of the response instead of parsing the whole body.
+function readSuggestions(content: string) {
+  const start = content.indexOf('[');
+  const end = content.lastIndexOf(']');
+  if (start === -1 || end <= start) return [];
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content.slice(start, end + 1));
+  } catch {
+    return [];
+  }
+
+  if (!Array.isArray(parsed)) return [];
+
+  return parsed
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0 && item.length <= maxSuggestionLength)
+    .slice(0, suggestionCount);
+}
+
+/**
+ * Returns short replies the learner could plausibly say next. Suggestions are a
+ * convenience, so callers get an empty array instead of an error when the model
+ * is unreachable or returns something unparseable.
+ */
+export async function suggestReplies(request: ConversationRequest) {
+  try {
+    const content = await complete({
+      ...request,
+      systemPrompt: `You help an English learner practising this scenario: ${request.scenario}. Read the conversation and write ${suggestionCount} short, natural replies the learner could say next as their own next turn. Each must be under 12 words, in English, written in first person, and take the conversation in a different direction from the other. Respond with only a JSON array of ${suggestionCount} strings and no other text.`,
+      maxTokens: 128,
+    });
+
+    return readSuggestions(content);
+  } catch {
+    return [];
   }
 }

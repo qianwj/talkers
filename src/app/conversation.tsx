@@ -20,7 +20,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { completeConversation } from '@/ai/provider';
+import { completeConversation, suggestReplies } from '@/ai/provider';
 import { useSpeechInput } from '@/features/conversation/use-speech-input';
 import { previewScenarios } from '@/features/scenarios/scenarios';
 import { loadConversation, saveConversation } from '@/lib/local-conversations';
@@ -44,7 +44,7 @@ const greetings: Record<string, string> = {
   'free-chat': 'Hi! What would you like to talk about today?',
 };
 
-const suggestions: Record<string, string[]> = {
+const fallbackSuggestions: Record<string, string[]> = {
   'business-interview': [
     "I'm applying for a product role.",
     "I'd like to introduce myself first.",
@@ -69,6 +69,12 @@ export default function ConversationScreen() {
   const [messages, setMessages] = useState<LocalMessage[]>([]);
   const [messagesLoaded, setMessagesLoaded] = useState(false);
   const [isSending, setIsSending] = useState(false);
+  const [suggestions, setSuggestions] = useState<{ key: string; replies: string[] }>({
+    key: '',
+    replies: [],
+  });
+  const suggestionRequestRef = useRef(0);
+  const fetchedSuggestionKeyRef = useRef('');
   const [error, setError] = useState('');
   const [speakingMessageId, setSpeakingMessageId] = useState<number | null>(null);
   const speechRequestRef = useRef(0);
@@ -76,6 +82,44 @@ export default function ConversationScreen() {
     () => ({ id: 1, role: 'assistant' as const, content: greetings[scenario.slug] }),
     [scenario.slug],
   );
+
+  const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null;
+  // Identifies the turn suggestions belong to. Focusing the screen reloads
+  // settings into a new object, so key on its contents to avoid refetching
+  // suggestions for a turn that already has them.
+  const suggestionKey =
+    messagesLoaded && providerSettings && lastMessage?.role === 'assistant'
+      ? `${providerSettings.provider}:${providerSettings.model}:${lastMessage.id}`
+      : '';
+
+  // Suggestions are only shown while they still match the current turn, so a
+  // stale set falls away on its own once the learner sends the next message.
+  const showSuggestions =
+    !draft && !isSending && suggestions.key === suggestionKey && suggestions.replies.length > 0;
+
+  useEffect(() => {
+    if (!suggestionKey || !providerSettings) return;
+    if (fetchedSuggestionKeyRef.current === suggestionKey) return;
+    fetchedSuggestionKeyRef.current = suggestionKey;
+
+    const requestId = suggestionRequestRef.current + 1;
+    suggestionRequestRef.current = requestId;
+    const turnMessages = messages;
+
+    suggestReplies({
+      settings: providerSettings,
+      scenario: scenario.title,
+      messages: turnMessages.map(({ role, content }) => ({ role, content })),
+    }).then((replies) => {
+      if (suggestionRequestRef.current !== requestId) return;
+
+      // The greeting has no conversation to draw on yet, so keep the scenario
+      // starters as a floor. Later turns simply show nothing if the model fails.
+      const floor =
+        turnMessages.length === 1 ? (fallbackSuggestions[scenario.slug] ?? []) : [];
+      setSuggestions({ key: suggestionKey, replies: replies.length > 0 ? replies : floor });
+    });
+  }, [messages, providerSettings, scenario.slug, scenario.title, suggestionKey]);
 
   const speakMessage = useCallback(async (message: LocalMessage) => {
     const requestId = speechRequestRef.current + 1;
@@ -364,14 +408,14 @@ export default function ConversationScreen() {
               </Pressable>
             ) : providerSettings && messagesLoaded ? (
               <>
-                {messages.length === 1 && !draft && (
+                {showSuggestions && (
                   <ScrollView
                     contentContainerStyle={styles.suggestionContent}
                     horizontal
                     keyboardShouldPersistTaps="handled"
                     showsHorizontalScrollIndicator={false}
                   >
-                    {suggestions[scenario.slug].map((suggestion) => (
+                    {suggestions.replies.map((suggestion) => (
                       <Pressable
                         accessibilityRole="button"
                         key={suggestion}
