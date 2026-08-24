@@ -20,7 +20,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { completeConversation, suggestReplies } from '@/ai/provider';
+import { completeConversation, suggestReplies, translateMessage } from '@/ai/provider';
 import { useSpeechInput } from '@/features/conversation/use-speech-input';
 import { previewScenarios } from '@/features/scenarios/scenarios';
 import { loadConversation, saveConversation } from '@/lib/local-conversations';
@@ -78,6 +78,9 @@ export default function ConversationScreen() {
   const [error, setError] = useState('');
   const [speakingMessageId, setSpeakingMessageId] = useState<number | null>(null);
   const speechRequestRef = useRef(0);
+  const [translations, setTranslations] = useState<Record<number, string>>({});
+  const [shownTranslationIds, setShownTranslationIds] = useState<number[]>([]);
+  const [translatingMessageId, setTranslatingMessageId] = useState<number | null>(null);
   const greeting = useMemo(
     () => ({ id: 1, role: 'assistant' as const, content: greetings[scenario.slug] }),
     [scenario.slug],
@@ -164,6 +167,42 @@ export default function ConversationScreen() {
       // There is nothing else to stop if the platform speech service is unavailable.
     }
   }, []);
+
+  const toggleTranslation = useCallback(
+    async (message: LocalMessage) => {
+      if (shownTranslationIds.includes(message.id)) {
+        setShownTranslationIds((current) => current.filter((id) => id !== message.id));
+        return;
+      }
+
+      // Translations never change for a given reply, so fetch each one once.
+      if (translations[message.id]) {
+        setShownTranslationIds((current) => [...current, message.id]);
+        return;
+      }
+
+      if (!providerSettings || translatingMessageId !== null) return;
+
+      setTranslatingMessageId(message.id);
+      setError('');
+
+      try {
+        const translation = await translateMessage({
+          settings: providerSettings,
+          text: message.content,
+        });
+        setTranslations((current) => ({ ...current, [message.id]: translation }));
+        setShownTranslationIds((current) => [...current, message.id]);
+      } catch (translationError) {
+        setError(
+          translationError instanceof Error ? translationError.message : '翻译失败，请稍后重试。',
+        );
+      } finally {
+        setTranslatingMessageId(null);
+      }
+    },
+    [providerSettings, shownTranslationIds, translatingMessageId, translations],
+  );
 
   const handleTranscript = useCallback((transcript: string) => {
     setDraft(transcript);
@@ -340,33 +379,68 @@ export default function ConversationScreen() {
                   {message.role === 'assistant' && (
                     <View style={styles.speakerRow}>
                       <Text style={styles.speakerLabel}>TALKERS</Text>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          speakingMessageId === message.id ? '停止播放' : '播放 AI 回复'
-                        }
-                        hitSlop={6}
-                        onPress={() =>
-                          speakingMessageId === message.id
-                            ? void stopSpeaking()
-                            : void speakMessage(message)
-                        }
-                        style={({ pressed }) => [
-                          styles.speakerButton,
-                          speakingMessageId === message.id && styles.speakerButtonActive,
-                          pressed && styles.buttonPressed,
-                        ]}
-                      >
-                        <Ionicons
-                          name={speakingMessageId === message.id ? 'stop' : 'volume-high-outline'}
-                          size={14}
-                          color={speakingMessageId === message.id ? colors.coral : colors.mutedStrong}
-                        />
-                      </Pressable>
+                      <View style={styles.speakerActions}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            shownTranslationIds.includes(message.id) ? '隐藏中文翻译' : '显示中文翻译'
+                          }
+                          disabled={translatingMessageId !== null && !translations[message.id]}
+                          hitSlop={6}
+                          onPress={() => void toggleTranslation(message)}
+                          style={({ pressed }) => [
+                            styles.speakerButton,
+                            shownTranslationIds.includes(message.id) && styles.translateButtonActive,
+                            pressed && styles.buttonPressed,
+                          ]}
+                        >
+                          {translatingMessageId === message.id ? (
+                            <ActivityIndicator color={colors.blue} size="small" />
+                          ) : (
+                            <Ionicons
+                              name="language-outline"
+                              size={15}
+                              color={
+                                shownTranslationIds.includes(message.id)
+                                  ? colors.blue
+                                  : colors.mutedStrong
+                              }
+                            />
+                          )}
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            speakingMessageId === message.id ? '停止播放' : '播放 AI 回复'
+                          }
+                          hitSlop={6}
+                          onPress={() =>
+                            speakingMessageId === message.id
+                              ? void stopSpeaking()
+                              : void speakMessage(message)
+                          }
+                          style={({ pressed }) => [
+                            styles.speakerButton,
+                            speakingMessageId === message.id && styles.speakerButtonActive,
+                            pressed && styles.buttonPressed,
+                          ]}
+                        >
+                          <Ionicons
+                            name={speakingMessageId === message.id ? 'stop' : 'volume-high-outline'}
+                            size={14}
+                            color={speakingMessageId === message.id ? colors.coral : colors.mutedStrong}
+                          />
+                        </Pressable>
+                      </View>
                     </View>
                   )}
                   <View style={[styles.bubble, message.role === 'user' ? styles.userBubble : styles.aiBubble]}>
                     <Text style={[styles.messageText, message.role === 'user' && styles.userMessageText]}>{message.content}</Text>
+                    {shownTranslationIds.includes(message.id) && translations[message.id] ? (
+                      <View style={styles.translation}>
+                        <Text style={styles.translationText}>{translations[message.id]}</Text>
+                      </View>
+                    ) : null}
                   </View>
                 </View>
               </View>
@@ -668,6 +742,24 @@ const styles = StyleSheet.create({
   },
   speakerButtonActive: {
     backgroundColor: colors.coralSoft,
+  },
+  speakerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  translateButtonActive: {
+    backgroundColor: colors.blueSoft,
+  },
+  translation: {
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  translationText: {
+    ...typography.body,
+    color: colors.mutedStrong,
   },
   bubble: {
     flexShrink: 1,

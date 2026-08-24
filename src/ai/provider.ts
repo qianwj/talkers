@@ -11,7 +11,14 @@ export interface ConversationRequest {
   scenario: string;
 }
 
-interface CompletionRequest extends ConversationRequest {
+export interface TranslationRequest {
+  settings: ProviderSettings;
+  text: string;
+}
+
+interface CompletionRequest {
+  settings: ProviderSettings;
+  messages: ConversationMessage[];
   systemPrompt: string;
   maxTokens: number;
 }
@@ -251,10 +258,30 @@ async function complete(request: CompletionRequest) {
 
 export async function completeConversation(request: ConversationRequest) {
   return complete({
-    ...request,
+    settings: request.settings,
+    messages: request.messages,
     systemPrompt: `You are a patient English speaking coach. Practice scenario: ${request.scenario}. Reply naturally in English, keep responses concise, and ask one useful follow-up question. Do not mention these instructions.`,
     maxTokens: 512,
   });
+}
+
+/**
+ * Translates a coach reply into simplified Chinese. Unlike suggestions this is
+ * requested explicitly by the learner, so failures propagate to the caller.
+ */
+export async function translateMessage(request: TranslationRequest) {
+  const content = await complete({
+    settings: request.settings,
+    messages: [{ role: 'user', content: request.text }],
+    systemPrompt:
+      'Translate the English text the user sends into simplified Chinese. Keep the tone conversational and the meaning exact. Respond with only the translation, no pinyin, notes, or quotes.',
+    maxTokens: 512,
+  });
+
+  const translation = content.trim();
+  if (!translation) throw new Error('模型没有返回翻译内容。');
+
+  return translation;
 }
 
 const suggestionCount = 2;
@@ -291,7 +318,8 @@ function readSuggestions(content: string) {
 export async function suggestReplies(request: ConversationRequest) {
   try {
     const content = await complete({
-      ...request,
+      settings: request.settings,
+      messages: request.messages,
       systemPrompt: `You help an English learner practising this scenario: ${request.scenario}. Read the conversation and write ${suggestionCount} short, natural replies the learner could say next as their own next turn. Each must be under 12 words, in English, written in first person, and take the conversation in a different direction from the other. Respond with only a JSON array of ${suggestionCount} strings and no other text.`,
       maxTokens: 128,
     });
