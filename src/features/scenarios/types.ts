@@ -1,5 +1,4 @@
-import type { ComponentProps } from 'react';
-import type { Ionicons } from '@expo/vector-icons';
+import type { IconName } from '@/components/icon';
 
 export type ScenarioTone = 'blue' | 'green' | 'coral';
 
@@ -10,6 +9,6 @@ export interface ScenarioPreview {
   difficulty: string;
   duration: string;
   skill: string;
-  icon: ComponentProps<typeof Ionicons>['name'];
+  icon: IconName;
   tone: ScenarioTone;
 }

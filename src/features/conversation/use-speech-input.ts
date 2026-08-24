@@ -1,3 +1,4 @@
+import { requireOptionalNativeModule } from 'expo-modules-core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 type RecognitionModule = typeof import('expo-speech-recognition')['ExpoSpeechRecognitionModule'];
@@ -6,12 +7,35 @@ interface Subscription {
   remove: () => void;
 }
 
+/**
+ * Probe the native side before touching the package. `expo-speech-recognition`
+ * calls `requireNativeModule` at module scope, and Metro's `guardedLoadModule`
+ * hands that throw to `ErrorUtils.reportFatalError` instead of rejecting the
+ * dynamic import — so a try/catch around `import()` never fires and the app
+ * red-screens instead. The module ships in a development build, not in Expo Go.
+ */
+const isSpeechRecognitionInstalled =
+  requireOptionalNativeModule('ExpoSpeechRecognition') !== null;
+
+if (__DEV__ && !isSpeechRecognitionInstalled) {
+  console.warn(
+    '[talkers] 未找到 ExpoSpeechRecognition 原生模块，语音输入已隐藏。' +
+      'Expo Go 不包含该模块，请使用 development build：npx expo run:ios',
+  );
+}
+
+/**
+ * Only reachable if a caller ignores `isAvailable` — the UI hides the control
+ * instead. Deliberately says nothing about builds or modules.
+ */
+const unavailableMessage = '当前版本暂不支持语音输入，可以直接输入文字。';
+
 const speechErrorMessages: Record<string, string> = {
   'audio-capture': '无法访问麦克风，请检查系统权限。',
   client: '语音识别服务暂时不可用，请稍后重试。',
   interrupted: '语音输入被系统中断，请重试。',
   'language-not-supported': '当前设备不支持英语语音识别。',
-  network: '端侧语音识别不可用，请检查设备的英语听写语言包。',
+  network: '请先在系统设置中下载英语听写语言包，然后重试。',
   'no-speech': '没有听到清晰的语音，请重试。',
   'not-allowed': '请在系统设置中允许 Talkers 使用麦克风和语音识别。',
   'service-not-allowed': '当前设备暂不支持语音识别。',
@@ -76,6 +100,11 @@ export function useSpeechInput(
   );
 
   const toggleListening = useCallback(async () => {
+    if (!isSpeechRecognitionInstalled) {
+      onError(unavailableMessage);
+      return;
+    }
+
     if (isListening) {
       moduleRef.current?.stop();
       return;
@@ -94,7 +123,7 @@ export function useSpeechInput(
     } catch {
       isStartingRef.current = false;
       setIsStarting(false);
-      onError('语音输入需要安装 Talkers Development Build。');
+      onError(unavailableMessage);
       return;
     }
 
@@ -109,7 +138,7 @@ export function useSpeechInput(
 
       const supportedLocales = await recognitionModule.getSupportedLocales({});
       if (!supportedLocales.locales.some(isSupportedLocale)) {
-        onError('当前设备不支持 en-US 英语语音识别。');
+        onError('当前设备不支持英语语音识别。');
         return;
       }
 
@@ -131,7 +160,7 @@ export function useSpeechInput(
     } catch (error) {
       onError(
         isMissingNativeModule(error)
-          ? '语音输入需要安装 Talkers Development Build。'
+          ? unavailableMessage
           : '无法启动语音输入，请检查设备的英语听写设置。',
       );
     } finally {
@@ -148,5 +177,10 @@ export function useSpeechInput(
     };
   }, []);
 
-  return { isListening, isStarting, toggleListening };
+  return {
+    isListening,
+    isStarting,
+    isAvailable: isSpeechRecognitionInstalled,
+    toggleListening,
+  };
 }

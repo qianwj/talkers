@@ -1,134 +1,77 @@
-import { Ionicons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
-import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { Icon } from '@/components/icon';
+import { PressableScale } from '@/components/pressable-scale';
+import { useTheme, useThemedStyles, type Theme } from '@/theme/use-theme';
+import { continuous, radii, spacing, typography } from '@/theme/tokens';
 
-import type { ScenarioPreview, ScenarioTone } from './types';
+import type { ScenarioPreview } from './types';
 
 interface ScenarioRowProps {
   scenario: ScenarioPreview;
+  isLast?: boolean;
   onPress: () => void;
 }
 
-const toneStyles: Record<ScenarioTone, { background: string; foreground: string }> = {
-  blue: { background: colors.blueSoft, foreground: colors.blue },
-  green: { background: colors.greenSoft, foreground: colors.green },
-  coral: { background: colors.coralSoft, foreground: colors.coral },
-};
-
-export function ScenarioRow({ scenario, onPress }: ScenarioRowProps) {
-  const tone = toneStyles[scenario.tone];
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`开始${scenario.title}`}
-      onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-    >
-      <View style={[styles.icon, { backgroundColor: tone.background }]}> 
-        <Ionicons name={scenario.icon} size={23} color={tone.foreground} />
-      </View>
-      <View style={styles.copy}>
-        <View style={styles.titleLine}>
-          <Text style={styles.title}>{scenario.title}</Text>
-          <View style={[styles.difficulty, { backgroundColor: tone.background }]}> 
-            <Text style={[styles.difficultyText, { color: tone.foreground }]}> 
-              {scenario.difficulty}
-            </Text>
-          </View>
-        </View>
-        <Text numberOfLines={2} style={styles.description}>
-          {scenario.description}
-        </Text>
-        <View style={styles.metaRow}>
-          <View style={styles.metaItem}>
-            <Ionicons name="time-outline" size={13} color={colors.muted} />
-            <Text style={styles.metaText}>{scenario.duration}</Text>
-          </View>
-          <View style={styles.metaItem}>
-            <Ionicons name="sparkles-outline" size={13} color={colors.muted} />
-            <Text style={styles.metaText}>{scenario.skill}</Text>
-          </View>
-        </View>
-      </View>
-      <View style={styles.arrow}>
-        <Ionicons name="arrow-forward" size={17} color={colors.ink} />
-      </View>
-    </Pressable>
-  );
-}
-
-const styles = StyleSheet.create({
+const makeStyles = (theme: Theme) => ({
+  // Rows live inside one grouped card, so the row itself is transparent and
+  // presses highlight the background the way a native list cell does.
   row: {
-    minHeight: 116,
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: spacing.md,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.md,
-  },
-  pressed: {
-    opacity: 0.76,
-    transform: [{ scale: 0.995 }],
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    paddingLeft: spacing.lg,
+    paddingRight: spacing.md,
   },
   icon: {
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: 40,
+    height: 40,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
     borderRadius: radii.md,
+    ...continuous,
   },
   copy: {
     flex: 1,
-    marginHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    marginLeft: spacing.md,
+    marginRight: spacing.sm,
   },
-  titleLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: 3,
+  copyDivided: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.colors.separator,
   },
-  title: {
-    ...typography.title,
-    color: colors.ink,
-  },
-  difficulty: {
-    minHeight: 20,
-    justifyContent: 'center',
-    borderRadius: radii.sm,
-    paddingHorizontal: 7,
-  },
-  difficultyText: {
-    ...typography.label,
-  },
-  description: {
-    ...typography.body,
-    color: colors.muted,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-    marginTop: spacing.sm,
-  },
-  metaItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  metaText: {
-    ...typography.caption,
-    color: colors.muted,
-  },
-  arrow: {
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.sm,
-    backgroundColor: colors.canvas,
-  },
+  title: { ...typography.title, color: theme.colors.text },
+  description: { ...typography.caption, color: theme.colors.textSecondary, marginTop: 2 },
+  meta: { ...typography.caption, color: theme.colors.textTertiary, marginTop: spacing.xs },
 });
+
+export function ScenarioRow({ scenario, isLast = false, onPress }: ScenarioRowProps) {
+  const theme = useTheme();
+  const styles = useThemedStyles(makeStyles);
+  const tone = theme.tones[scenario.tone];
+
+  return (
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel={`开始${scenario.title}`}
+      onPress={onPress}
+      scaleTo={0.99}
+      haptic="selection"
+      style={styles.row}
+    >
+      <View style={[styles.icon, { backgroundColor: tone.background }]}>
+        <Icon name={scenario.icon} size={21} color={tone.foreground} />
+      </View>
+      <View style={[styles.copy, !isLast && styles.copyDivided]}>
+        <Text style={styles.title}>{scenario.title}</Text>
+        <Text numberOfLines={1} style={styles.description}>
+          {scenario.description}
+        </Text>
+        <Text style={styles.meta}>
+          {scenario.difficulty} · {scenario.duration} · {scenario.skill}
+        </Text>
+      </View>
+      <Icon name="forward" color={theme.colors.textTertiary} size={16} />
+    </PressableScale>
+  );
+}

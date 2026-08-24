@@ -8,7 +8,7 @@ export const previewScenarios: ScenarioPreview[] = [
     difficulty: '进阶',
     duration: '8 分钟',
     skill: '表达逻辑',
-    icon: 'briefcase-outline',
+    icon: 'briefcase',
     tone: 'blue',
   },
   {
@@ -18,7 +18,7 @@ export const previewScenarios: ScenarioPreview[] = [
     difficulty: '入门',
     duration: '5 分钟',
     skill: '实用表达',
-    icon: 'airplane-outline',
+    icon: 'airplane',
     tone: 'green',
   },
   {
@@ -28,7 +28,8 @@ export const previewScenarios: ScenarioPreview[] = [
     difficulty: '自由',
     duration: '不限时',
     skill: '自然交流',
-    icon: 'chatbubbles-outline',
+    icon: 'chat',
     tone: 'coral',
   },
 ];
+
